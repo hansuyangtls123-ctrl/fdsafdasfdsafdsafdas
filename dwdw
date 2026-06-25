@@ -1,0 +1,363 @@
+-- [[ 코드 이름: ddddddddd ]]
+-- Delta Executor Optimized & Anti-Cheat Bypass Enhanced
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+if game.GameId ~= 6035872082 then return end
+
+-- 서비스 전역 캐싱
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
+local Workspace = game:GetService("Workspace")
+local Camera = Workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() and Players.LocalPlayer
+local playerScripts = LocalPlayer:WaitForChild("PlayerScripts")
+local controllers = playerScripts:WaitForChild("Controllers")
+
+-- 글로벌 토글 상태 변수 중앙 통제
+getgenv().ddddddddd_Config = {
+    VoidPosition = false,
+    UnlockAll = false,
+    Wallbang = false,
+    SilentAim = false,
+    AntiAim = false,
+    Noclip = false,
+    FastFire = false,
+    GlitchAntiAim = false,
+    NoRecoil = false,
+    InfiniteAmmo = false
+}
+
+_G.TargetPart = "Head"
+local cVoid = 1e7
+local CurrentTarget = nil
+local prevTool = nil
+
+--------------------------------------------------------------------------------
+-- [강화형 기능 1] 안티치트 우회 및 난독화 가로채기 (델타 호환용 구조)
+--------------------------------------------------------------------------------
+pcall(function()
+    local ggc = getgc or get_gc_objects
+    local hook = hookfunction or replaceclosure
+    local setupval = setupvalue or debug.setupvalue
+    
+    if ggc and hook then
+        task.spawn(function()
+            -- 병렬 처리를 통해 대규모 GC 탐색 시 모바일 튕김 방지
+            for _, v in pairs(ggc(true)) do
+                if typeof(v) == "function" and islclosure(v) then
+                    local ok, src = pcall(debug.info, v, "s")
+                    if ok and type(src) == "string" then
+                        -- 보안 및 로그 전송 파이프라인 무력화
+                        if string.find(src, "AnalyticsPipelineController") or string.find(src, "AntiCheat") then
+                            hook(v, function(...) 
+                                return task.wait(9e9) 
+                            end)
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+--------------------------------------------------------------------------------
+-- [기능 3] 올스킨 엔진 모듈 후킹
+--------------------------------------------------------------------------------
+local CosmeticLibrary = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("CosmeticLibrary", 10))
+local DataController = require(controllers:WaitForChild("PlayerDataController", 10))
+
+local oldOwns = CosmeticLibrary.OwnsCosmetic
+CosmeticLibrary.OwnsCosmetic = function(self, inv, name, wp)
+    if not getgenv().ddddddddd_Config.UnlockAll then return oldOwns(self, inv, name, wp) end
+    if name:find("MISSING_") then return oldOwns(self, inv, name, wp) end
+    return true
+end
+CosmeticLibrary.OwnsCosmeticNormally = CosmeticLibrary.OwnsCosmetic
+CosmeticLibrary.OwnsCosmeticUniversally = CosmeticLibrary.OwnsCosmetic
+CosmeticLibrary.OwnsCosmeticForWeapon = CosmeticLibrary.OwnsCosmetic
+
+local oldGet = DataController.Get
+DataController.Get = function(self, key)
+    local data = oldGet(self, key)
+    if key == "CosmeticInventory" and getgenv().ddddddddd_Config.UnlockAll then
+        local proxy = {}
+        return setmetatable(proxy, {__index = function(t, k) return true end})
+    end
+    return data
+end
+
+--------------------------------------------------------------------------------
+-- 엔진 연산 루프 최적화 (가비지 컬렉션 및 메모리 해제 고려)
+--------------------------------------------------------------------------------
+local function GetTargetPlayer()
+    local targetList = {}
+    local myChar = LocalPlayer.Character
+    if not myChar then return nil end
+    
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            if char then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                local part = char:FindFirstChild(_G.TargetPart)
+                if hum and hum.Health > 0 and part then
+                    local dist = (part.Position - Camera.CFrame.Position).Magnitude
+                    table.insert(targetList, {part = part, dist = dist})
+                end
+            end
+        end
+    end
+    if #targetList == 0 then return nil end
+    table.sort(targetList, function(a, b) return a.dist < b.dist end)
+    return targetList[1].part
+end
+
+local function gH() 
+    local c = LocalPlayer.Character 
+    return c and c:FindFirstChild("HumanoidRootPart") or nil 
+end
+
+-- 이벤트 바인딩을 통한 Noclip(벽뚫) 연산 부하 최소화
+local function ApplyNoclip(char)
+    task.spawn(function()
+        while char and char.Parent and task.wait(0.1) do
+            if getgenv().ddddddddd_Config.Noclip then
+                for _, part in ipairs(char:GetDescendants()) do
+                    if part:IsA("BasePart") and part.CanCollide then 
+                        part.CanCollide = false 
+                    end
+                end
+            end
+        end
+    end)
+end
+
+LocalPlayer.CharacterAdded:Connect(ApplyNoclip)
+if LocalPlayer.Character then ApplyNoclip(LocalPlayer.Character) end
+
+RunService.Heartbeat:Connect(function()
+    CurrentTarget = GetTargetPlayer()
+    local c = LocalPlayer.Character
+    local t = c and c:FindFirstChildWhichIsA("Tool")
+    
+    if getgenv().ddddddddd_Config.VoidPosition then
+        local h = gH()
+        if h then 
+            h.CFrame = h.CFrame + Vector3.new(0, cVoid, 0)
+            h.Velocity = Vector3.zero
+        end
+    end
+    
+    if t then
+        -- 11. 무한 탄약 주입 값 (20발 고정)
+        if getgenv().ddddddddd_Config.InfiniteAmmo then
+            local ammo = t:FindFirstChild("Ammo")
+            if ammo and ammo.Value ~= 20 then ammo.Value = 20 end
+        end
+        
+        -- 10. 무반동
+        if getgenv().ddddddddd_Config.NoRecoil then
+            local recoil = t:FindFirstChild("Recoil")
+            if recoil and recoil.Value ~= 0 then recoil.Value = 0 end
+        end
+        
+        -- 8. 속사 연사 속도
+        if getgenv().ddddddddd_Config.FastFire then
+            local firerate = t:FindFirstChild("FireRate")
+            local cooldown = t:FindFirstChild("Cooldown")
+            if firerate and firerate.Value ~= 0.02 then firerate.Value = 0.02 end
+            if cooldown and cooldown.Value ~= 0 then cooldown.Value = 0 end
+        end
+        
+        -- 4. 월뱅 충돌 무력화 최적화
+        if t ~= prevTool then
+            prevTool = t
+            if getgenv().ddddddddd_Config.Wallbang then
+                for _, part in ipairs(t:GetDescendants()) do 
+                    if part:IsA("BasePart") then part.CanCollide = false end 
+                end
+            end
+        end
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    local h = gH()
+    if h then
+        if getgenv().ddddddddd_Config.GlitchAntiAim then
+            local r = math.random
+            h.CFrame = (h.CFrame + Vector3.new(r(-5, 5)/10, r(-2, 2)/10, r(-5, 5)/10)) * CFrame.Angles(math.rad(r(-180, 180)), math.rad(r(-180, 180)), math.rad(r(-180, 180)))
+        elseif getgenv().ddddddddd_Config.AntiAim then
+            h.CFrame = h.CFrame * CFrame.Angles(0, math.rad(45), 0)
+        end
+    end
+end)
+
+-- 5. 사일런트 에임 레이캐스트 주입 구조
+local oldRaycast = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Utility")).Raycast
+require(ReplicatedStorage.Modules.Utility).Raycast = function(...)
+    local args = {...}
+    if args[4] == 999 and getgenv().ddddddddd_Config.SilentAim then
+        local aimTarget = CurrentTarget or GetTargetPlayer()
+        if aimTarget and aimTarget:IsA("BasePart") then args[3] = aimTarget.Position end
+    end
+    return oldRaycast(table.unpack(args))
+end
+
+--------------------------------------------------------------------------------
+-- UI INTERFACE FRAMEWORK (델타 터치 반응 속도 최적화 패널)
+--------------------------------------------------------------------------------
+local oldUi = CoreGui:FindFirstChild("ddddddddd_UI")
+if oldUi then oldUi:Destroy() end
+
+local SG = Instance.new("ScreenGui"); SG.Name = "ddddddddd_UI"; SG.ResetOnSpawn = false; SG.Parent = CoreGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 360, 0, 480)
+MainFrame.Position = UDim2.new(0.3, 0, 0.2, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(15, 12, 20)
+MainFrame.BorderSizePixel = 1
+MainFrame.BorderColor3 = Color3.fromRGB(75, 30, 135)
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = SG
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 35)
+Header.BackgroundColor3 = Color3.fromRGB(30, 15, 50)
+Header.BorderSizePixel = 0
+Header.Parent = MainFrame
+
+local HeaderTitle = Instance.new("TextLabel")
+HeaderTitle.Size = UDim2.new(0.7, 0, 1, 0)
+HeaderTitle.Position = UDim2.new(0, 12, 0, 0)
+HeaderTitle.BackgroundTransparency = 1
+HeaderTitle.Text = "Proto-crack Core Engine"
+HeaderTitle.TextColor3 = Color3.fromRGB(210, 190, 255)
+HeaderTitle.Font = Enum.Font.Code
+HeaderTitle.TextSize = 14
+HeaderTitle.TextXAlignment = Enum.TextXAlignment.Left
+HeaderTitle.Parent = Header
+
+local MiniBar = Instance.new("TextButton")
+MiniBar.Name = "MiniBar"
+MiniBar.Size = UDim2.new(0, 180, 0, 30)
+MiniBar.Position = MainFrame.Position
+MiniBar.BackgroundColor3 = Color3.fromRGB(30, 15, 50)
+MiniBar.BorderSizePixel = 1
+MiniBar.BorderColor3 = Color3.fromRGB(75, 30, 135)
+MiniBar.Text = "  Proto-crack"
+MiniBar.TextColor3 = Color3.fromRGB(210, 190, 255)
+MiniBar.Font = Enum.Font.Code
+MiniBar.TextSize = 14
+MiniBar.TextXAlignment = Enum.TextXAlignment.Left
+MiniBar.Visible = false
+MiniBar.Parent = SG
+
+local CollapseBtn = Instance.new("TextButton")
+CollapseBtn.Size = UDim2.new(0, 30, 0, 30)
+CollapseBtn.Position = UDim2.new(1, -35, 0, 2)
+CollapseBtn.BackgroundTransparency = 1
+CollapseBtn.Text = "-"
+CollapseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CollapseBtn.Font = Enum.Font.Code
+CollapseBtn.TextSize = 20
+CollapseBtn.Parent = Header
+
+CollapseBtn.MouseButton1Click:Connect(function()
+    MiniBar.Position = MainFrame.Position
+    MainFrame.Visible = false
+    MiniBar.Visible = true
+end)
+
+MiniBar.MouseButton1Click:Connect(function()
+    MainFrame.Position = MiniBar.Position
+    MiniBar.Visible = false
+    MainFrame.Visible = true
+end)
+
+local Container = Instance.new("ScrollingFrame")
+Container.Size = UDim2.new(1, -10, 1, -45)
+Container.Position = UDim2.new(0, 5, 0, 40)
+Container.BackgroundTransparency = 1
+Container.CanvasSize = UDim2.new(0, 0, 0, 490)
+Container.ScrollBarThickness = 4
+Container.Parent = MainFrame
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 8)
+Layout.Parent = Container
+
+local function CreateToggle(labelName, configKey)
+    local Row = Instance.new("Frame")
+    Row.Size = UDim2.new(1, -10, 0, 36)
+    Row.BackgroundColor3 = Color3.fromRGB(22, 18, 30)
+    Row.BorderSizePixel = 0
+    Row.Parent = Container
+    
+    local Corner = Instance.new("UICorner")
+    Corner.CornerRadius = UDim.new(0, 4)
+    Corner.Parent = Row
+
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(0.6, 0, 1, 0)
+    Label.Position = UDim2.new(0, 12, 0, 0)
+    Label.BackgroundTransparency = 1
+    Label.Text = labelName
+    Label.TextColor3 = Color3.fromRGB(200, 200, 210)
+    Label.Font = Enum.Font.Code
+    Label.TextSize = 13
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Row
+
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(0, 65, 0, 24)
+    Button.Position = UDim2.new(1, -75, 0.5, -12)
+    Button.BackgroundColor3 = Color3.fromRGB(40, 35, 50)
+    Button.Text = "OFF"
+    Button.TextColor3 = Color3.fromRGB(150, 150, 150)
+    Button.Font = Enum.Font.CodeBold
+    Button.TextSize = 12
+    Button.Parent = Row
+    
+    local BtnCorner = Instance.new("UICorner")
+    BtnCorner.CornerRadius = UDim.new(0, 4)
+    BtnCorner.Parent = Button
+
+    Button.MouseButton1Click:Connect(function()
+        getgenv().ddddddddd_Config[configKey] = not getgenv().ddddddddd_Config[configKey]
+        local isEnabled = getgenv().ddddddddd_Config[configKey]
+        
+        if isEnabled then
+            Button.BackgroundColor3 = Color3.fromRGB(110, 50, 200)
+            Button.Text = "ON"
+            Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+        else
+            Button.BackgroundColor3 = Color3.fromRGB(40, 35, 50)
+            Button.Text = "OFF"
+            Button.TextColor3 = Color3.fromRGB(150, 150, 150)
+        end
+    end)
+end
+
+CreateToggle("2. Void Position", "VoidPosition")
+CreateToggle("3. Unlock All Cosmetics", "UnlockAll")
+CreateToggle("4. Wallbang Mod", "Wallbang")
+CreateToggle("5. Silent Aim Predict", "SilentAim")
+CreateToggle("6. Rotation Anti-Aim", "AntiAim")
+CreateToggle("7. Noclip Wallpass", "Noclip")
+CreateToggle("8. Fast Fire Rate", "FastFire")
+CreateToggle("9. Glitch Anti-Aim", "GlitchAntiAim")
+CreateToggle("10. No Recoil Force", "NoRecoil")
+CreateToggle("11. Infinite Ammo Clip", "InfiniteAmmo")
+
+StarterGui:SetCore("SendNotification", {
+    Title = "ddddddddd",
+    Text = "Delta Optimizer & Anti-Cheat Bypass Initialized.",
+    Duration = 3
+})
